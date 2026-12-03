@@ -1,6 +1,7 @@
 import json
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from threading import Thread
 
 import pytest
@@ -199,3 +200,75 @@ async def test_real_http_legacy_defaults_preserve_controls_and_original_evidence
             assert requests[0][name] == value
         else:
             assert name not in requests[0]
+
+
+async def test_bundled_native_player_request_routes_on_haiku_5_5(monkeypatch):
+    """The manifest's bundled native player must send no sampling controls or
+    thinking block, so strict hosted routing accepts Haiku 5.5, and its parser
+    must keep only text blocks."""
+    manifest = json.loads(
+        (
+            Path(__file__).resolve().parents[1] / "coworld_manifest_template.json"
+        ).read_text()
+    )
+    (native,) = [p for p in manifest["player"] if p["id"] == "native"]
+    assert native["run"] == ["python", "-m", "gnomic.players.native"]
+    assert native["env"]["COWORLD_LLM_MODEL"] == "anthropic/claude-haiku-5.5"
+    requests = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            payload = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            requests.append(payload)
+            reply = json.dumps(
+                {
+                    "model": payload["model"],
+                    "content": [
+                        {"type": "thinking", "thinking": "hidden", "signature": "x"},
+                        {"type": "text", "text": '{"vote": "aye"}'},
+                    ],
+                    "usage": {"input_tokens": 1, "output_tokens": 1},
+                }
+            ).encode()
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(reply)))
+            self.end_headers()
+            self.wfile.write(reply)
+
+        def log_message(self, *args):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    for name in (
+        "COWORLD_LLM_TEMPERATURE",
+        "COWORLD_LLM_TOP_P",
+        "COWORLD_CHECKPOINT_API_KEY",
+        "COWORLD_CHECKPOINT_ATTESTATION",
+    ):
+        monkeypatch.delenv(name, raising=False)
+    for name, value in native["env"].items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setenv("COWORLD_LLM_ENDPOINT", f"http://127.0.0.1:{server.server_port}")
+    try:
+        # Same body shape as gnomic.players.native.NativePolicy.reply.
+        response = await complete_native(
+            {
+                "system": "rules",
+                "messages": [{"role": "user", "content": "vote"}],
+                "max_tokens": 1024,
+            },
+            "anthropic/claude-opus-4.7",
+            purpose="learner",
+            slot=0,
+            timeout=2,
+        )
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=3)
+    assert len(requests) == 1
+    assert requests[0]["model"] == "anthropic/claude-haiku-5.5"
+    assert set(requests[0]) == {"model", "system", "messages", "max_tokens"}
+    assert response.text == '{"vote": "aye"}'
