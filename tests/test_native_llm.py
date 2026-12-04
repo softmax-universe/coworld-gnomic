@@ -270,5 +270,6 @@ async def test_bundled_native_player_request_routes_on_haiku_5_5(monkeypatch):
         thread.join(timeout=3)
     assert len(requests) == 1
     assert requests[0]["model"] == "anthropic/claude-haiku-5.5"
-    assert set(requests[0]) == {"model", "system", "messages", "max_tokens"}
+    assert set(requests[0]) == {"model", "system", "messages", "max_tokens", "thinking"}
+    assert requests[0]["thinking"] == {"type": "disabled"}
     assert response.text == '{"vote": "aye"}'
