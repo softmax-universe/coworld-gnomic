@@ -264,6 +264,7 @@ async def complete_native(
     timeout: float,
     slot: int | None = None,
     generations: list[Attempt] | None = None,
+    reply_schema: dict | None = None,
 ) -> Response:
     owner_deadline = shutdown_deadline.get()
     if owner_deadline is not None and owner_deadline[0] is not None:
@@ -301,6 +302,8 @@ async def complete_native(
     )
     if checkpoint is None and model == "anthropic/claude-haiku-5.5":
         payload["thinking"] = {"type": "disabled"}
+        if reply_schema is not None:
+            payload["output_config"] = {"format": {"type": "json_schema", "schema": reply_schema}}
     if checkpoint is None and model.startswith("anthropic/claude-"):
         # Legacy Messages samples identically when default-valued controls are
         # omitted. Claude 4.7+ routes no longer advertise these parameters.
