@@ -264,6 +264,7 @@ async def complete_native(
     timeout: float,
     slot: int | None = None,
     generations: list[Attempt] | None = None,
+    reply_schema: dict | None = None,
 ) -> Response:
     owner_deadline = shutdown_deadline.get()
     if owner_deadline is not None and owner_deadline[0] is not None:
@@ -295,10 +296,16 @@ async def complete_native(
     decoder = Decoder(
         max_tokens=body["max_tokens"], temperature=temperature, top_p=top_p
     )
-    payload = {**body, "model": model, **decoder.model_dump()}
+    payload: dict[str, JsonValue] = {**body, "model": model, **decoder.model_dump()}
     checkpoint = (
         CheckpointAccess.from_environment(model) if purpose == "learner" else None
     )
+    if checkpoint is None and model == "anthropic/claude-haiku-5.5":
+        payload["thinking"] = {"type": "disabled"}
+        if reply_schema is not None:
+            payload["output_config"] = {
+                "format": {"type": "json_schema", "schema": reply_schema}
+            }
     if checkpoint is None and model.startswith("anthropic/claude-"):
         # Legacy Messages samples identically when default-valued controls are
         # omitted. Claude 4.7+ routes no longer advertise these parameters.
@@ -339,14 +346,6 @@ async def complete_native(
     on_attempt = window.publish if window is not None else None
     if checkpoint:
         headers["Authorization"] = "Bearer " + checkpoint.key
-    attempt.request = payload
-    attempt.prompt = [{"role": "system", "content": body["system"]}, *body["messages"]]
-    attempt.decoder = {
-        key: value
-        for key, value in payload.items()
-        if key not in {"model", "system", "messages"}
-    }
-    attempt.decoder["timeout_ms"] = timeout * 1000
     started = time.monotonic()
     deadline = asyncio.get_running_loop().time() + timeout
 

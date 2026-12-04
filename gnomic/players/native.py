@@ -13,6 +13,33 @@ from .posttrain_prompt import messages_for
 from .sdk import GameView, Policy, main_for
 
 
+def proposal_schema(view: GameView) -> dict:
+    variants = []
+    for kind in ("enact", "amend", "repeal", "transmute"):
+        fields = {"kind": {"type": "string", "enum": [kind]}}
+        if kind != "enact":
+            targets = [rule["id"] for rule in view.rules if rule.get("active", True)]
+            if not targets:
+                continue
+            fields["rule_id"] = {"type": "integer", "enum": targets}
+        if kind in {"enact", "amend"}:
+            fields["text"] = {"type": "string"}
+        variants.append(
+            {
+                "type": "object",
+                "properties": {**fields, "rationale": {"type": "string"}},
+                "required": list(fields),
+                "additionalProperties": False,
+            }
+        )
+    return {
+        "type": "object",
+        "properties": {"proposal": {"anyOf": variants}},
+        "required": ["proposal"],
+        "additionalProperties": False,
+    }
+
+
 class NativePolicy(Policy):
     async def reply(self, view: GameView) -> dict[str, Any]:
         window = current_window.get()
@@ -28,6 +55,9 @@ class NativePolicy(Policy):
                 },
                 os.environ.get("COWORLD_LLM_MODEL", "anthropic/claude-opus-4.7"),
                 purpose="learner",
+                reply_schema=proposal_schema(view)
+                if view.request["type"] == "proposal_request"
+                else None,
                 slot=window.seat,
                 timeout=window.deadline - time.monotonic(),
             )
