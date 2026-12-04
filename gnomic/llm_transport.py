@@ -296,7 +296,7 @@ async def complete_native(
     decoder = Decoder(
         max_tokens=body["max_tokens"], temperature=temperature, top_p=top_p
     )
-    payload = {**body, "model": model, **decoder.model_dump()}
+    payload: dict[str, JsonValue] = {**body, "model": model, **decoder.model_dump()}
     checkpoint = (
         CheckpointAccess.from_environment(model) if purpose == "learner" else None
     )
@@ -346,14 +346,6 @@ async def complete_native(
     on_attempt = window.publish if window is not None else None
     if checkpoint:
         headers["Authorization"] = "Bearer " + checkpoint.key
-    attempt.request = payload
-    attempt.prompt = [{"role": "system", "content": body["system"]}, *body["messages"]]
-    attempt.decoder = {
-        key: value
-        for key, value in payload.items()
-        if key not in {"model", "system", "messages"}
-    }
-    attempt.decoder["timeout_ms"] = timeout * 1000
     started = time.monotonic()
     deadline = asyncio.get_running_loop().time() + timeout
 
