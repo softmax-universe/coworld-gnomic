@@ -24,12 +24,14 @@ def proposal_schema(view: GameView) -> dict:
             fields["rule_id"] = {"type": "integer", "enum": targets}
         if kind in {"enact", "amend"}:
             fields["text"] = {"type": "string"}
-        variants.append({
-            "type": "object",
-            "properties": {**fields, "rationale": {"type": "string"}},
-            "required": list(fields),
-            "additionalProperties": False,
-        })
+        variants.append(
+            {
+                "type": "object",
+                "properties": {**fields, "rationale": {"type": "string"}},
+                "required": list(fields),
+                "additionalProperties": False,
+            }
+        )
     return {
         "type": "object",
         "properties": {"proposal": {"anyOf": variants}},
@@ -53,7 +55,9 @@ class NativePolicy(Policy):
                 },
                 os.environ.get("COWORLD_LLM_MODEL", "anthropic/claude-opus-4.7"),
                 purpose="learner",
-                reply_schema=proposal_schema(view) if view.request["type"] == "proposal_request" else None,
+                reply_schema=proposal_schema(view)
+                if view.request["type"] == "proposal_request"
+                else None,
                 slot=window.seat,
                 timeout=window.deadline - time.monotonic(),
             )
